@@ -1,0 +1,111 @@
+document.addEventListener('DOMContentLoaded', () => {
+    const marketList = document.getElementById('market-list');
+    const sellForm = document.getElementById('sell-intent-form');
+    const focusChamber = document.getElementById('focus-chamber');
+    const chamberTimer = document.getElementById('chamber-timer');
+    const deliverableForm = document.getElementById('deliverable-form');
+
+    let sessionInterval;
+
+    // --- Market Functions ---
+    async function fetchMarketData() {
+        const response = await fetch('/api/market');
+        const offers = await response.json();
+        marketList.innerHTML = '';
+        offers.forEach(offer => {
+            const offerCard = document.createElement('div');
+            offerCard.className = 'offer-card';
+            offerCard.innerHTML = `
+                <h4>${offer.skill}</h4>
+                <p><strong>Provider:</strong> ${offer.provider_id}</p>
+                <p><strong>Duration:</strong> ${offer.duration_min} min</p>
+                <p><strong>Price:</strong> ${offer.price_aura} $AURA</p>
+                <button class="buy-button" data-offer-id="${offer.id}">Start Session</button>
+            `;
+            marketList.appendChild(offerCard);
+        });
+
+        // Add event listeners to the new buttons
+        document.querySelectorAll('.buy-button').forEach(button => {
+            button.addEventListener('click', startSession);
+        });
+    }
+
+    // --- Event Listeners ---
+    sellForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const formData = new FormData(sellForm);
+        const data = Object.fromEntries(formData.entries());
+
+        const response = await fetch('/api/intent/sell', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(data)
+        });
+        const result = await response.json();
+        alert(result.message);
+        fetchMarketData();
+    });
+
+    async function startSession(e) {
+        const offerId = e.target.dataset.offerId;
+        const seekerId = "user_seeker_1"; // Hardcoded for simplicity
+        const taskContent = "Please review this business plan and summarize its weakest points."; // Example
+        
+        const response = await fetch('/api/session/start', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ offer_id: parseInt(offerId), seeker_id: seekerId, task_content: taskContent })
+        });
+
+        const result = await response.json();
+        if (response.ok) {
+            alert("Session started! Entering Focus Chamber...");
+            document.getElementById('market-section').style.display = 'none';
+            document.getElementById('intent-forms').style.display = 'none';
+            focusChamber.style.display = 'block';
+            document.getElementById('session-id').textContent = result.session_id;
+            document.getElementById('task-content').textContent = taskContent;
+            
+            // Start the countdown timer
+            let timeLeft = result.duration * 60;
+            sessionInterval = setInterval(() => {
+                const minutes = Math.floor(timeLeft / 60);
+                const seconds = timeLeft % 60;
+                chamberTimer.textContent = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+                if (timeLeft <= 0) {
+                    clearInterval(sessionInterval);
+                    alert("Time's up! Session ended.");
+                }
+                timeLeft--;
+            }, 1000);
+
+        } else {
+            alert(result.error);
+        }
+    }
+
+    deliverableForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        clearInterval(sessionInterval);
+        const sessionId = document.getElementById('session-id').textContent;
+        const deliverable = document.getElementById('deliverable-text').value;
+
+        const response = await fetch('/api/session/complete', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ session_id: sessionId, deliverable: deliverable })
+        });
+        const result = await response.json();
+        alert(result.message);
+        
+        // Reset and go back to market view
+        document.getElementById('market-section').style.display = 'block';
+        document.getElementById('intent-forms').style.display = 'block';
+        focusChamber.style.display = 'none';
+        fetchMarketData();
+    });
+
+    // Initial fetch to populate the market
+    fetchMarketData();
+});
